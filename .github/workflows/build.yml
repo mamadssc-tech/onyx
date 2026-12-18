@@ -21,15 +21,20 @@ jobs:
         run: |
           mkdir -p project
           for z in onyx-part*.zip; do
-            unzip -o "$z" -d project
+            echo "Extracting $z ..."
+            unzip -o -q "$z" -d project || echo "Warning: $z had issues"
           done
+          echo "=== Extracted files (top level) ==="
+          ls -la project
+          echo "=== Looking for gradlew ==="
+          find project -maxdepth 4 -name "gradlew" -type f
 
       - name: Find gradlew
         id: findgradlew
         run: |
           GRADLEW=$(find project -name "gradlew" -type f | head -1)
           if [ -z "$GRADLEW" ]; then
-            echo "gradlew not found!"
+            echo "gradlew not found! Listing all files:"
             find project -type f | head -100
             exit 1
           fi
