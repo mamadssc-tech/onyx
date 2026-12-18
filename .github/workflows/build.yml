@@ -24,33 +24,39 @@ jobs:
             unzip -o "$z" -d project
           done
 
-      - name: Find project root
-        id: findroot
+      - name: Find gradlew
+        id: findgradlew
         run: |
-          if [ -f project/settings.gradle.kts ] || [ -f project/settings.gradle ]; then
-            echo "root=project" >> $GITHUB_OUTPUT
-          elif [ -f project/onyx/settings.gradle.kts ] || [ -f project/onyx/settings.gradle ]; then
-            echo "root=project/onyx" >> $GITHUB_OUTPUT
-          else
-            echo "root=$(dirname $(find project -name 'settings.gradle*' | head -1))" >> $GITHUB_OUTPUT
+          GRADLEW=$(find project -name "gradlew" -type f | head -1)
+          if [ -z "$GRADLEW" ]; then
+            echo "gradlew not found!"
+            find project -type f | head -100
+            exit 1
           fi
+          ROOT=$(dirname "$GRADLEW")
+          echo "root=$ROOT" >> $GITHUB_OUTPUT
+          echo "Found gradlew at: $GRADLEW"
 
       - name: Place google-services.json
         run: |
-          ROOT="${{ steps.findroot.outputs.root }}"
-          echo "$GOOGLE_SERVICES_JSON" > "$ROOT/app/google-services.json"
+          ROOT="${{ steps.findgradlew.outputs.root }}"
+          if [ -d "$ROOT/app" ]; then
+            echo "$GOOGLE_SERVICES_JSON" > "$ROOT/app/google-services.json"
+          else
+            echo "$GOOGLE_SERVICES_JSON" > "$ROOT/google-services.json"
+          fi
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
       - name: Grant execute permission for gradlew
-        run: chmod +x "${{ steps.findroot.outputs.root }}/gradlew"
+        run: chmod +x "${{ steps.findgradlew.outputs.root }}/gradlew"
 
       - name: Build debug APK
-        working-directory: ${{ steps.findroot.outputs.root }}
+        working-directory: ${{ steps.findgradlew.outputs.root }}
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: onyx-debug-apk
-          path: ${{ steps.findroot.outputs.root }}/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.findgradlew.outputs.root }}/app/build/outputs/apk/debug/*.apk
