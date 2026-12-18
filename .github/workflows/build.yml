@@ -31,11 +31,16 @@ jobs:
 
       - name: Update google-services plugin version
         run: |
-          cd project/onyx
-          sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' build.gradle.kts 2>/dev/null || true
-          sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' build.gradle 2>/dev/null || true
-          echo "=== build.gradle after update ==="
-          cat build.gradle.kts 2>/dev/null ⠵⠟⠺⠞⠺⠺⠵⠵⠺⠵⠵⠵⠟⠺⠵⠵⠺⠟⠞⠺⠵⠵⠞⠵⠞⠵⠵⠺⠞⠟ echo "No build.gradle found"
+          BUILD_FILE=$(find project -name "build.gradle.kts" -o -name "build.gradle" | grep -v "/app/" | head -1)
+          echo "Found build file: $BUILD_FILE"
+          if [ -n "$BUILD_FILE" ]; then
+            sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' "$BUILD_FILE"
+            echo "=== Updated content ==="
+            cat "$BUILD_FILE"
+          else
+            echo "No root build.gradle found!"
+            find project -name "*.gradle*" -type f
+          fi
 
       - name: Place google-services.json
         run: |
