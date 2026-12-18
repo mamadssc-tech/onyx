@@ -17,11 +17,6 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle 8.5
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.5
-
       - name: Extract ZIP parts
         run: |
           mkdir -p project
@@ -29,7 +24,7 @@ jobs:
             unzip -o -q "$z" -d project || true
           done
 
-      - name: Update google-services plugin version
+      - name: Update google-services plugin and show AGP version
         run: |
           BUILD_FILE=$(find project -name "build.gradle.kts" -o -name "build.gradle" | grep -v "/app/" | head -1)
           echo "Found build file: $BUILD_FILE"
@@ -37,6 +32,8 @@ jobs:
             sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' "$BUILD_FILE"
             echo "=== Updated content ==="
             cat "$BUILD_FILE"
+            echo "=== AGP version ==="
+            grep -o 'com.android.tools.build:gradle:[0-9.]*' "$BUILD_FILE" || echo "AGP version not found via grep"
           else
             echo "No root build.gradle found!"
             find project -name "*.gradle*" -type f
@@ -49,9 +46,14 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
+      - name: Setup Gradle 8.5
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.5
+
       - name: Build debug APK
         working-directory: project/onyx
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
