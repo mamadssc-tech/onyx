@@ -90,18 +90,32 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build Debug APK
         shell: bash
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           java -version
+          ls -la
+
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew assembleDebug --no-daemon --stacktrace
+            CMD="./gradlew"
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            echo "::warning::gradlew not found, using system gradle"
+            CMD="gradle"
+          fi
+
+          $CMD assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/build.log
+          STATUS=${PIPESTATUS[0]}
+
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::BUILD FAILED. Key errors below:"
+            grep -nE "FAILURE|What went wrong|error:|Error:|Could not|Unresolved|Execution failed|not found|Caused by" /tmp/build.log | head -40
+            exit $STATUS
           fi
 
       - name: Check APK
@@ -110,16 +124,14 @@ jobs:
           set -euo pipefail
           APK=$(find "$PROJECT_DIR" -type f \
             -path '*/build/outputs/apk/debug/*.apk' -print -quit)
-          if [ -z "$APK" ]; then
-            echo "::error::APK was not generated!"
-            exit 1
-          fi
-          echo "APK generated: $APK"
-
-      - name: Upload APK
+          if [ -z "$APK" ]; then- name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: onyx-debug-apk
           path: ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 7
+            echo "::error::APK was not generated!"
+            exit 1
+          fi
+          echo "APK generated: $APK"
