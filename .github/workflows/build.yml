@@ -29,6 +29,14 @@ jobs:
             unzip -o -q "$z" -d project || true
           done
 
+      - name: Update google-services plugin version
+        run: |
+          cd project/onyx
+          sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' build.gradle.kts 2>/dev/null || true
+          sed -i 's/com.google.gms:google-services:[0-9.]*/com.google.gms:google-services:4.4.1/g' build.gradle 2>/dev/null || true
+          echo "=== build.gradle after update ==="
+          cat build.gradle.kts 2>/dev/null ⠵⠟⠺⠞⠺⠺⠵⠵⠺⠵⠵⠵⠟⠺⠵⠵⠺⠟⠞⠺⠵⠵⠞⠵⠞⠵⠵⠺⠞⠟ echo "No build.gradle found"
+
       - name: Place google-services.json
         run: |
           mkdir -p project/onyx/app
