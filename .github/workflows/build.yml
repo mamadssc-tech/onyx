@@ -3,51 +3,63 @@ name: Build APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Onyx Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
+      # 1. Download repository
       - name: Checkout
         uses: actions/checkout@v4
 
+      # 2. Install Java
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
+      # 3. Extract project ZIP files
       - name: Extract ZIP parts
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           mkdir -p project
 
           shopt -s nullglob
           ZIP_FILES=(onyx-part*.zip)
 
           if [ ${#ZIP_FILES[@]} -eq 0 ]; then
-            echo "ERROR: No ZIP parts found!"
+            echo "::error::No onyx-part ZIP files found!"
             exit 1
           fi
 
-          for z in "${ZIP_FILES[@]}"; do
-            echo "Extracting $z"
-            unzip -o "$z" -d project
+          for ZIP in "${ZIP_FILES[@]}"; do
+            echo "Extracting: $ZIP"
+            unzip -o -q "$ZIP" -d project
           done
 
-          echo "=== Project files ==="
-          find project -maxdepth 4 -type f | head -100
+          echo "Extraction completed."
 
+      # 4. Find Android project
       - name: Find Android project
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          SETTINGS=$(find project -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -1)
+          SETTINGS=$(find project -type f \
+            \( -name settings.gradle -o -name settings.gradle.kts \) \
+            -print -quit)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: settings.gradle not found!"
+            echo "::error::Android settings.gradle not found!"
+            find project -maxdepth 5 -type f
             exit 1
           fi
 
@@ -55,57 +67,96 @@ jobs:
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-          echo "Project directory: $PROJECT_DIR"
-          echo "=== Gradle files ==="
-          find "$PROJECT_DIR" -maxdepth 3 -name "build.gradle*" -type f
+          echo "Android project: $PROJECT_DIR"
 
+          echo "=== Gradle files ==="
+          find "$PROJECT_DIR" -name "build.gradle*" -type f
+
+      # 5. Configure Google Services
       - name: Configure Google Services
         shell: bash
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          set -e
+          set -euo pipefail
 
-          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
-            echo "ERROR: GOOGLE_SERVICES_JSON secret is empty!"
+          MANIFEST=$(find "$PROJECT_DIR" \
+            -path '*/src/main/AndroidManifest.xml' \
+            -print -quit)
+
+          if [ -z "$MANIFEST" ]; then
+            echo "::error::AndroidManifest.xml not found!"
             exit 1
           fi
 
-          APP_DIR=$(find "$PROJECT_DIR" -type f -name AndroidManifest.xml -printf '%h\n' | head -1)
+          APP_DIR=$(dirname "$(dirname "$(dirname "$MANIFEST")")")
 
-          if [ -z "$APP_DIR" ]; then
-            echo "ERROR: Android app module not found!"
+          echo "App directory: $APP_DIR"
+
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" \
+              > "$APP_DIR/google-services.json"
+
+            echo "Google Services JSON created."
+          elif [ -f "$APP_DIR/google-services.json" ]; then
+            echo "Using existing google-services.json."
+          else
+            echo "::error::Google Services JSON is missing!"
             exit 1
           fi
 
-          mkdir -p "$APP_DIR"
-          printf '%s' "$GOOGLE_SERVICES_JSON" > "$APP_DIR/google-services.json"
+          python -m json.tool \
+            "$APP_DIR/google-services.json" > /dev/null
 
-          echo "Google Services file created in: $APP_DIR"
+          echo "Google Services JSON is valid."
 
+      # 6. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.5
+          gradle-version: '8.5'
 
+      # 7. Build APK
       - name: Build Debug APK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
+
           cd "$PROJECT_DIR"
 
+          echo "=== Java version ==="
+          java -version
+
           echo "=== Gradle version ==="
-          gradle --version
 
-          echo "=== Building APK ==="
-          gradle assembleDebug --no-daemon --stacktrace
+          if [ -f gradlew ]; then
+            chmod +x gradlew
+            ./gradlew --version
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: onyx-debug-apk
-          path: |
-            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
+            echo "=== Building with Gradle Wrapper ==="
+            ./gradlew assembleDebug \
+              --no-daemon \
+              --stacktrace \
+              --info
+          else
+            gradle --version
+
+            echo "=== Building with installed Gradle ==="
+            gradle assembleDebug \
+              --no-daemon \
+              --stacktrace \
+              --info
+          fi
+
+      # 8. Find APK
+      - name: Check APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "=== Searching for APK ==="
+
+          find "$PROJECT_DIR" \
+            -type f \
+            -path '*/build/outputs/apk/debug/*.apk' \
+            -print
