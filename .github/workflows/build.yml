@@ -17,51 +17,31 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
       - name: Extract ZIP parts
         run: |
           mkdir -p project
           for z in onyx-part*.zip; do
-            echo "Extracting $z ..."
-            unzip -o -q "$z" -d project || echo "Warning: $z had issues"
+            unzip -o -q "$z" -d project || true
           done
-          echo "=== Extracted files (top level) ==="
-          ls -la project
-          echo "=== Looking for gradlew ==="
-          find project -maxdepth 4 -name "gradlew" -type f
-
-      - name: Find gradlew
-        id: findgradlew
-        run: |
-          GRADLEW=$(find project -name "gradlew" -type f | head -1)
-          if [ -z "$GRADLEW" ]; then
-            echo "gradlew not found! Listing all files:"
-            find project -type f | head -100
-            exit 1
-          fi
-          ROOT=$(dirname "$GRADLEW")
-          echo "root=$ROOT" >> $GITHUB_OUTPUT
-          echo "Found gradlew at: $GRADLEW"
 
       - name: Place google-services.json
         run: |
-          ROOT="${{ steps.findgradlew.outputs.root }}"
-          if [ -d "$ROOT/app" ]; then
-            echo "$GOOGLE_SERVICES_JSON" > "$ROOT/app/google-services.json"
-          else
-            echo "$GOOGLE_SERVICES_JSON" > "$ROOT/google-services.json"
-          fi
+          mkdir -p project/onyx/app
+          echo "$GOOGLE_SERVICES_JSON" > "project/onyx/app/google-services.json"
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x "${{ steps.findgradlew.outputs.root }}/gradlew"
-
       - name: Build debug APK
-        working-directory: ${{ steps.findgradlew.outputs.root }}
-        run: ./gradlew assembleDebug --no-daemon
+        working-directory: project/onyx
+        run: gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: onyx-debug-apk
-          path: ${{ steps.findgradlew.outputs.root }}/app/build/outputs/apk/debug/*.apk
+          path: project/onyx/app/build/outputs/apk/debug/*.apk
